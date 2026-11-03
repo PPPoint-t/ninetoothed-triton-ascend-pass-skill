@@ -1,6 +1,6 @@
 ---
 name: ninetoothed-triton-ascend-pass-skill
-description: 将 NineToothed 0.25 的 Ascend 专用规则迁移到 0.26 架构，使用本地规范、中文持久记录和 tests/ 算子回归连续推进。适用于旧 Ascend pass 继承、Triton-Ascend 私有层修改、迁移恢复及相关算子回归。
+description: 将 NineToothed 0.25 的 Ascend 专用规则迁移到 0.26 架构，使用本地规范、中文持久记录和 tests/ 算子回归连续推进。适用于旧 Ascend pass 继承、迁移所需的 Triton-Ascend 私有层修改、迁移恢复及相关算子回归。
 ---
 
 # NineToothed Triton-Ascend pass 迁移
@@ -74,7 +74,7 @@ description: 将 NineToothed 0.25 的 Ascend 专用规则迁移到 0.26 架构�
 ## 不可破坏的编译边界
 
 - `TritonAscendOptimizeSchedule` 与 Triton 私有策略独立，共用现有通用候选机制；共享 emitter 与无设备假设的 JIT/ABI primitives。
-- Ascend 不 import NVIDIA CUDA AOT helper；当前保持 JIT-only。旧 `AscendAOTBackend` 保存 Python wrapper，不等于设备 binary AOT。
+- Ascend 不 import NVIDIA CUDA AOT helper。旧 `AscendAOTBackend` 保存的 Python wrapper 不迁移为新版 AOT；当前独立 `npubin` AOT 只对已验证的 `ascend-910b4` profile 开放，`ascend-910b3` 仍 JIT-only。
 - 不新增公共 capability report/诊断平台/缓存指纹系统；进度与失败分类保留在本 skill 和 `agent/`。
 - 变换依据 SSA op、类型、shape/layout、def-use；禁止 kernel/变量名分派、整算子模板、source 后处理和其他 backend fallback。
 - 不整体把 FP64 降为 FP32；SDPA 的有限负数替代 `-inf` 必须重新复现并证明所有消费者语义。

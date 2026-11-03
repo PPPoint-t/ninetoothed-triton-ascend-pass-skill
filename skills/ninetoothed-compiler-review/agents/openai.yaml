@@ -1,0 +1,4 @@
+interface:
+  display_name: "NineToothed 独立审查"
+  short_description: "独立审查编译器候选、验收契约与回归证据，复核修复并执行完成门禁"
+  default_prompt: "使用 $ninetoothed-compiler-review 独立审查当前候选及执行证据，按任务 profile 返回问题与验收覆盖。"

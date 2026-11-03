@@ -1,231 +1,241 @@
-# NineToothed Triton-Ascend pass 迁移 skill
+# NineToothed Ascend 开发与独立审查 Skills
 
-这是一个个人使用的本地 skill 仓库：帮助 agent 逐条理解 NineToothed 0.25 的 Ascend 适配规则，将有必要的部分落到 0.26 架构，并自动执行本项目算子回归、保存中文记录和恢复中断。
+用于在 Codex 中开展 NineToothed Triton-Ascend 后端开发：迁移 0.25 的历史规则、修复 0.26 的正确性问题、优化已经正确的工作负载，并通过独立代码审查交付结果。
 
-主流程采用单主控 agent、显式状态机、持久检查点、pytest 回归门禁、设备互斥和故障熔断。使用 Python 标准库实现本地控制器，不要求额外部署服务。可靠性以实际验证结果为准，见 [验收记录](验收记录.md)。
+日常使用方式是选择一个领域 skill，在对话中说明任务。主控 agent 负责组织实现、测试和 Reviewer；仓库中的 Python 工具负责迁移状态管理、候选冻结和完成门禁。
 
-## 使用边界
+## 选择入口
 
-- 源仓库：`/home/swy/infini/ninetoothed-swy`，默认 `dev-ascend`，只读。
-- 目标仓库：`/home/swy/infini/ninetoothed`，默认 `dev-triton-ascend-backend`，保留原有未提交修改。
-- 规范依赖：`/home/swy/infini/ninetoothed.skill`，只读，不把新 skill 写入该仓库。
-- 算子测试只取目标 `tests/` 清单；不调度 ntops，不执行整个编译器框架/AOT 测试集。
-- 当前 Ascend 保持 JIT-only；不增加公共能力报告、诊断平台或外部 compiler 指纹。
-- 脚本不会修改编译器实现、断言或精度阈值；语义迁移由使用本 skill 的 agent 完成。
-- 不自动提交/推送、安装依赖、清全局缓存、重置设备或结束其他人的任务。
+| 你要做的事 | 使用的 skill | 输入与结果 |
+| --- | --- | --- |
+| 将 0.25 的旧 Ascend 规则迁入 0.26 | [ninetoothed-triton-ascend-pass-skill](SKILL.md) | 对照旧源码，逐条判断是否需要迁移，保存规则进度和算子回归 |
+| 根据 ntops.lab 失败修复 0.26 | [ninetoothed-ascend-pass-development](skills/ninetoothed-ascend-pass-development/SKILL.md) | 从复现与归因开始，选择必要 pass 或最小修复，通过回归及独立审查 |
+| 优化已经正确的工作负载 | [ninetoothed-ascend-performance-tuning](skills/ninetoothed-ascend-performance-tuning/SKILL.md) | 固定测量契约，比较 baseline 与候选，报告收益、波动和回退 |
+| 独立检查已有方案或候选 | [ninetoothed-compiler-review](skills/ninetoothed-compiler-review/SKILL.md) | 读取契约、源码与原始证据，返回覆盖结果、问题及复核结论 |
 
-## 测试文件变更规则
+两个新领域 skill 已接入共享审查流程，通常只需调用领域入口。旧迁移保留原有状态机和 `finish` 门禁；需要增加独立审查时，在任务中明确要求。新开发不要求 0.25 源码，也不继承旧迁移的固定规则表和测试阶段限制。
 
-工作流默认运行目标仓库已有的算子测试。新增 Triton-Ascend 测试文件不是常规推进手段：先把 backend 参数、设备 fixture 或必要的断言并入原有测试。只有原有测试无法表达独立的 source/JIT/runtime 或 Launch ABI 契约，并且用户明确进入最终专用测试阶段时，才创建一个聚焦文件；必须在中文记录中说明不能复用哪一个原测试以及新增文件的唯一覆盖范围。
+## 架构
 
-当前阶段不创建 `test_triton_ascend_*.py`、lockstep 矩阵或共享 case 工厂。删除或暂缓专用测试后要同步清单，不能留下指向不存在文件的测试入口。专用测试只能补充原有算子回归，不能替代原有测试，也不能用 skip/xfail 隐藏编译、数值或设备失败。
+系统分为三层：领域 skill 决定工作方法，主控 agent 安排执行与独立审查，确定性脚本校验状态和证据身份。迁移、正确性修复和性能优化都优先落在 Ascend 私有层；公共层变化需要可复现的通用契约/瓶颈依据，并审查其他后端影响。
 
-当用户明确要求验证目标 `tests/` 尚未覆盖的具体算子时，可以从只读旧仓库迁移一个最小算子测试到目标 `tests/`。记录必须包含旧测试来源、为什么现有测试无法表达、覆盖的唯一语义和后续是否保留；这不等于开放新增测试矩阵，也不允许直接运行旧仓库测试。
+```mermaid
+flowchart TD
+    U[用户任务] --> M[旧规则迁移]
+    U --> D[0.26 正确性修复]
+    U --> P[性能调优]
+    M --> W[workflow.py：迁移批次与回归门禁]
+    D --> B[主控 / Builder：归因、实现、验证]
+    P --> B
+    B --> R[独立 Reviewer：方案审查、源码审查、复核]
+    R -->|修复或补证据| B
+    B --> F[review_gate.py freeze：冻结候选与输入]
+    F --> R
+    R -->|最终批准| G[review_gate.py gate：核对当前候选与报告]
+    G --> O[主控核对领域目标并交付]
+    M -. 用户要求接入审查 .-> B
+```
 
-## 每条 pass 的实际推进顺序
+- **Builder** 修改代码、执行验证并保存原始证据。失败先归因到实际责任层，不预设每个问题都需要新增 pass。
+- **Reviewer** 使用全新上下文，只读审查需求、候选及证据。验证请求交给主控执行，避免另开 NPU 队列；修复和反证需要复核。
+- **迁移执行器** `scripts/workflow.py` 管理批次、逐例运行、回归比较与恢复。
+- **审查门禁** `review_gate.py` 冻结两个仓库的工作树和索引、契约、规范与证据，拒绝过期候选和不完整报告。
 
-迁移前先在目标 `tests/` 搜索对应算子的语义入口、`ntl` 调用和设备 fixture。找到覆盖后先运行 0.26 原状测试；没有覆盖时，才从 `/home/swy/infini/ntops` 找对应 kernel/test，并迁移一个最小案例。ntops 是参考来源，不是第二套回归套件。
+Skill 是 agent 的工作指令；它需要正在运行的主控。脚本不自行启动模型，仓库没有后台审查服务或全局 Stop hook。
 
-每个案例都分别记录源码/lowering、工具链 build 和 NPU runtime correctness。0.26 已通过就登记“无需迁移”；部分通过就按失败的 shape、dtype、layout、mask 或控制流拆分路径；完全失败才逐条对照 0.25 pass。旧 pass 必须拆成单个变换逐次迁移，每一步都跑同一案例和非目标核心回归，直到找到最小必要改动。不能把整个 0.25 文件直接套进 0.26。
-
-公共层只有在现有 IR 或 emitter 无法表达一个后端无关契约时才修改；已能表达的语义优先放在 Ascend 私有 SSA pass。每个变体都保留中文记录和可比较的执行编号，避免把“偶然通过”“未执行”或“改成 skip”误判为修复。
-
-以 attention 为例，先保留当前 0.26 已通过的边界，再从 `seq_len=1, causal=False` 的失败路径开始，分别验证尾块 mask、sentinel 和 `exp2` 后 mask 等最小变化；只有能证明某一步是必要且不影响其他分支，才保留对应私有改动。
-
-## 后端私有代码位置
-
-backend class、schedule 和注册放在 `backends/<backend>.py`；较大的 SSA 语义修正拆到同目录的 `<backend>_passes.py`。共享 `emitters/<language>.py` 只承载语言共性和少量已验证的 backend 路由参数，Ascend 专用数值改写必须留在 Ascend 私有 SSA pass。独立语法或 intrinsic 才新增私有 emitter，设备工具链和 runtime 则放 materializer。公共 compiler/pass/frontend 只保留后端无关契约。
-
-对具体算子采用三步对照：移除改动建立基线，恢复最小共享映射区分缺失语言支持，再验证私有 SSA rewrite 是否消除设备编译或数值错误。每一步分别记录 source、build 和 runtime 结果。
-
-## 文件组织
+### 仓库结构
 
 ```text
-SKILL.md                         agent 的入口约束与连续工作循环
-references/迁移规则表.md           M01—M12 的问题与新版落点
-references/算子回归清单.md         精确函数入口、分类和核心模式
-references/编排与恢复约定.md       状态、证据、设备故障与恢复
-scripts/workflow.py               命令入口
-scripts/engine.py                 收集、执行、比较和规则门禁
-scripts/pytest_bridge.py          不改生产文件的实际产物/调用观测
-scripts/device_probe.py           受限时的 NPU 健康检查
-scripts/mdio.py                   中文表格、原子写入与文件锁
-tests/                           工作流自身的故障与回归自测
+SKILL.md                              旧迁移入口
+scripts/                              迁移执行器、测试观测和设备管理
+references/                           迁移规则、算子清单和恢复协议
+skills/
+  ninetoothed-ascend-pass-development/ 正确性开发入口与任务契约
+  ninetoothed-ascend-performance-tuning/ 性能入口与测量契约
+  ninetoothed-compiler-review/
+    SKILL.md                          共享 Reviewer 流程
+    references/                       报告格式、运行协议和领域清单
+    scripts/review_gate.py             freeze / check / gate / guard
+tests/                                旧迁移执行器与 bridge 自测
 ```
 
-运行记录默认放在目标仓库 `agent/`。中文 Markdown 是主记录，XML、traceback、源码和 SSA 是附属证据。无需阅读英文 JSON。
+## 安装与环境
 
-## 环境与 skill 发现
+脚本运行需要 Linux 和 Python 3.11+，不需要 `pip install` 本仓库。算子验证还需要已有的 NineToothed、pytest、Torch、Triton-Ascend、torch-npu/CANN 环境及可用 NPU。只读源码审查和门禁行为测试可以不使用 NPU。
 
-控制器需要 Linux、Python 3.11+。真实算子测试使用当前环境已有的 pytest、NineToothed 及其依赖；目标项目的 conftest 也依赖 torch，因此源码测试同样需要该测试环境。NPU 运行还需要 torch-npu、Triton-Ascend 和健康设备。无需 `pip install` 本仓库；使用正确的 Python 直接运行脚本。
+本机默认路径如下；其他机器应在任务中给出实际路径：
 
-本机已经安装：`/home/swy/.codex/skills/ninetoothed-triton-ascend-pass-skill` 是指向本仓库的符号链接，当前会话的可用 skill 列表已能识别它。
+| 路径 | 用途 |
+| --- | --- |
+| `/home/swy/infini/ninetoothed` | NineToothed 0.26 目标仓库 |
+| `/home/swy/infini/ntops.lab` | 新开发和性能任务的算子、参考与验证入口 |
+| `/home/swy/infini/ninetoothed-swy` | 旧迁移使用的 0.25 源码，只读 |
+| `/home/swy/infini/ninetoothed.skill` | 通用编译器开发、后端和 pass 规范 |
 
-在新环境中，先将仓库放到约定位置，再用符号链接安装到默认 Codex skill 目录：
+领域入口会按需读取通用规范，无需在每次任务中重复列出所有依赖 skill。安装链接不会安装编译器、工具链或硬件依赖。
+
+在尚未安装的环境中执行以下命令；已存在的链接先核对来源，避免覆盖：
 
 ```bash
+NT_SKILL_REPO=/home/swy/infini/ninetoothed-triton-ascend-pass-skill
 mkdir -p ~/.codex/skills
-ln -s /home/swy/infini/ninetoothed-triton-ascend-pass-skill \
-  ~/.codex/skills/ninetoothed-triton-ascend-pass-skill
-readlink -f ~/.codex/skills/ninetoothed-triton-ascend-pass-skill
+ln -s "$NT_SKILL_REPO" ~/.codex/skills/ninetoothed-triton-ascend-pass-skill
+for NT_SKILL_NAME in ninetoothed-ascend-pass-development \
+  ninetoothed-ascend-performance-tuning ninetoothed-compiler-review; do
+  ln -s "$NT_SKILL_REPO/skills/$NT_SKILL_NAME" "$HOME/.codex/skills/$NT_SKILL_NAME"
+done
 ```
 
-本机无需重复执行安装命令。如果链接位置已经存在，`ln -s` 会报错；先核对来源，不加 `-f` 覆盖。其他机器需按实际仓库位置调整链接，并准备使用边界中列出的旧仓库、目标仓库和只读规范仓库；链接本身不会安装这些依赖。链接安装后一般在新会话发现：
+可用 `readlink -f ~/.codex/skills/ninetoothed-compiler-review` 检查安装目标。若当前会话未发现 skill，重开会话，或直接提供对应 `SKILL.md` 的绝对路径。领域 skill 会解析安装链接，定位同级共享审查目录，因此应保留上述目录组织。
+
+## 使用方法
+
+### 修复 ntops.lab 正确性失败
+
+在 Codex 中发送：
+
+```text
+$ninetoothed-ascend-pass-development
+处理 ntops.lab 中 <准确 pytest 节点> 的失败。
+先复现并判断责任层，再做最小修复，完成相关回归和独立审查。
+编译器：/home/swy/infini/ninetoothed
+算子库：/home/swy/infini/ntops.lab
+结果目录：/home/swy/infini/validation/<本任务名称>
+保留已有 dirty 和 Untracked；本地测试不暂存、不提交。
+```
+
+提供节点、失败日志或已有结果目录，有助于建立可比较基线。只想诊断时写明“仅诊断，不修改代码”。主控会检查实际导入路径和源码身份，区分 frontend/SSA、pass、schedule、emitter、toolchain、runtime、kernel 或测试问题，再决定修改位置。
+
+正确性开发的输入、验收与证据要求见 [工作契约](skills/ninetoothed-ascend-pass-development/references/工作契约.md)。真实 NPU 验证沿用 ntops 的 `NpuValidationQueue` 与设备隔离协议，逐例串行，不使用 xdist；未开启验证开关产生的 skip 不能算通过。
+
+### 做性能优化
+
+```text
+$ninetoothed-ascend-performance-tuning
+优化 <工作负载及 shape/dtype 集合>，这些节点已有正确性通过证据：<路径>。
+比较当前 baseline 与候选的 <kernel 延迟或端到端时间>。
+先固定收益目标、允许回退和测量预算，再实现、测量并独立审查。
+结果目录：/home/swy/infini/validation/<本任务名称>
+```
+
+目标还没有定义清楚时，先要求建立基线和测量方案。可以只优化已正确的子集，但报告必须保留声明范围。编译、调优、kernel 和端到端时间分别记录；正确性队列的进程启动、排队和阻塞执行耗时不能当作 kernel 延迟。详见 [测量契约](skills/ninetoothed-ascend-performance-tuning/references/测量契约.md)。
+
+### 继续旧 pass 迁移
 
 ```text
 $ninetoothed-triton-ascend-pass-skill
-从已有中文检查点恢复，继续迁移下一条规则；仅跑目标 tests/ 算子回归。
+从批次 <已有批次路径> 恢复，继续下一条规则。
+先检查目标 tests/ 的原状覆盖，再判断旧规则是否仍需迁移。
+本轮需要独立代码审查，使用 migration profile。
 ```
 
-**调用时只写 `$ninetoothed-triton-ascend-pass-skill` 即可，不需要在前面再加 `$ninetoothed-compiler-development`。** 本 skill 已要求 agent 读取 `/home/swy/infini/ninetoothed.skill/` 下的通用开发、后端适配和 pass 规范；这些文件仍需存在。并列调用两者通常没有必要。
+旧迁移按规则逐条工作：算子发现 → 0.26 基线 → 旧规则对照 → 最小变换 → 目标与核心回归 → 比较 → finish。完整规则见 [迁移规则表](references/迁移规则表.md)，执行边界见 [根 SKILL.md](SKILL.md)。
 
-只 clone/init 一个 Git 仓库不等于自动启用 skill。也可在对话中明确提供本仓库 `SKILL.md` 的路径。该 skill 不在会话结束后自行启动模型；要无人值守启动模型，需要另行提供外层 agent 启动器与预算。
+**当前迁移配置的限制：** [算子回归清单](references/算子回归清单.md) 没有源码层节点，`collect --layer 源码` 会拒绝；`finish` 仍要求双 target 源码核心及 Ascend 设备核心证据。目前可分析、执行已有设备验证或暂缓；进入允许的源码验证阶段并补足真实入口后，才能完成非“暂缓”规则。两个新领域流程不受该清单限制。
 
-## 第一次运行
-
-以下命令在本仓库根目录执行。选一个尚不存在的批次目录：
+需要手动查看或管理批次时，在本仓库根目录运行：
 
 ```bash
-python scripts/workflow.py init \
-  --output /home/swy/infini/ninetoothed/agent/昇腾迁移-我的新批次
-```
-
-需要其他路径时，可显式传 `--source`、`--target`、`--policy`。初始化记录提交、相关源码、原有工作树 diff、环境和中文规则清单；已有输出目录会拒绝覆盖。
-
-为便于复制后续命令，设置本任务变量：
-
-```bash
-NT_PASS_BATCH=/home/swy/infini/ninetoothed/agent/昇腾迁移-我的新批次
-python scripts/workflow.py begin --batch "$NT_PASS_BATCH" --rule M01
-```
-
-一次只允许一条“处理中”规则。M10 的旧 AOT 包装默认暂缓，不代表新版二进制 AOT 已有实现。
-
-## 收集与运行核心基线
-
-```bash
-python scripts/workflow.py collect --batch "$NT_PASS_BATCH" \
-  --layer 源码 --group 核心 --backend 两者
-python scripts/workflow.py collect --batch "$NT_PASS_BATCH" \
-  --layer 设备 --group 核心
-
-python scripts/workflow.py run --batch "$NT_PASS_BATCH" \
-  --plan "$NT_PASS_BATCH/计划-源码-核心-两者.md" \
-  --phase 基线 --timeout 120 --budget 900
-python scripts/workflow.py run --batch "$NT_PASS_BATCH" \
-  --plan "$NT_PASS_BATCH/计划-设备-核心-triton-ascend.md" \
-  --phase 基线 --device 0 --timeout 120 --budget 900
-```
-
-`collect` 只收集，不执行 kernel。两种源码 target 分开归因；设备主队列只接受 `triton-ascend`。每个设备案例都检查实际调用 handle 的 backend、NPU 输入和同步，不靠环境变量猜后端。
-
-退出码约定：`run` 返回 0 表示本次所选案例全部通过，1 表示存在失败/跳过/未完成，2 表示配置或执行前检查等错误；详细原因看中文记录。已有算子基线失败可以继续做修改后对照，不能只用 shell 的 `&&` 把“有旧失败”当成“工作流坏了”。`compare` 返回 0 表示无新增回归，但仍可能包含明确列出的原有失败；`finish` 另外检查相关目标算子和核心覆盖证据。
-
-每个案例一个新 pytest 进程，`--timeout` 限制单例等待，`--budget` 限制一次执行的总预算。达到预算的剩余案例列为阻塞，不能计为通过。原 pytest 插件自动加载和 addopts 被清空，避免 xdist 或双 `-q` 意外影响运行。
-
-`--device` 是物理卡编号，子进程映射到逻辑 `npu:0`。先确保这张卡可独占使用；锁只能协调本工作流，不能阻止外部程序占卡。
-
-设备子进程继承互斥锁；每个 kernel case 启动前写全局“执行中”标记。主控异常退出后，即使子进程尚未结束或结果未落盘，另一批次也不能直接接管该设备。
-
-## 相关回归与完整回归
-
-相关组有 `逐元素索引`、`归约循环`、`矩阵布局`、`融合数学`。例如只复查 M01 的 fmod：
-
-```bash
-python scripts/workflow.py collect --batch "$NT_PASS_BATCH" \
-  --layer 源码 --group 融合数学 --backend 两者 --match '*libdevice-fmod*'
-python scripts/workflow.py collect --batch "$NT_PASS_BATCH" \
-  --layer 设备 --group 融合数学 --match '*libdevice-fmod*'
-```
-
-命令打印实际计划路径，带筛选摘要；后续 `run --plan` 使用这个真实路径。筛选后的计划不能替代固定核心回归。
-
-阶段结束使用 `--group 完整` 收集/运行清单中的原有算子参数。当前清单优先验证已有 `tests/` 算子在显式 `triton-ascend` 路由下的设备行为；不是 tests/ 的全部算子、全部形状，更不是框架/AOT tests。源码双 target 对照和独立 Launch ABI 测试留到用户明确进入最终专用测试阶段后再加入。需要其他算子或边界时，先扩展已有测试的参数或入口并更新分类，再重新收集；不能先创建新的测试文件来填矩阵，除非用户明确要求迁移某个具体缺失算子。
-
-当前设备清单先覆盖原有的逐元素、clone、masked-load/pad、归约、matmul、softmax 和 CANN `libdevice.fmod` 入口；attention 只登记了 `seq_len=1` 的边界节点用于保留已知 correctness failure。scan、dropout 等其余风险项在用户明确进入最终专用测试阶段前不自动加入；加入后的失败仍保持失败，设备故障则停止队列。首次使用先跑核心，不直接用完整集验证设备是否正常。
-
-## 修改后比较与规则完成
-
-agent 分析旧规则并决定是否需要改代码；已有覆盖可以不产生任何生产 patch。需要修改时，先保存本轮文件/补丁，遵守私有层最小修改原则。
-
-对相同计划用 `--phase 修改后` 再运行，然后比较实际执行目录：
-
-```bash
-python scripts/workflow.py compare --batch "$NT_PASS_BATCH" \
-  --before "$NT_PASS_BATCH/执行记录/执行-0001" \
-  --after "$NT_PASS_BATCH/执行记录/执行-0003"
-```
-
-执行编号由运行顺序生成，上面的编号仅示意；以自己的实际记录为准。比较要求同输入、测试、环境、清单、设备与计划。源码可以变化，这才是比较的对象。测试/环境本身变了需要新基线，不能拿旧结果强行比较。
-
-比较按每个节点区分保持通过、本轮修复、原有失败和新增回归。原通过变 skip/未执行、失败原因变化或节点丢失均不能算通过保持。CLI 的 `compare` 通过只说明“无新增回归”，不说明“原有失败清零”。
-
-完成 M01 时传入实际回归记录路径：
-
-```bash
-python scripts/workflow.py finish --batch "$NT_PASS_BATCH" --rule M01 \
-  --decision 已有覆盖 --reason '当前 CANN 路由已有实现，fmod 与核心回归在两层验证，未新增生产代码' \
-  --comparisons /实际路径/源码核心比较.md /实际路径/设备核心比较.md \
-                /实际路径/fmod源码比较.md /实际路径/fmod设备比较.md
-```
-
-`finish` 校验当前源码的核心与相关算子证据，并检查同一源码版本此前的相关执行；不能挑选重跑后的成功结果来隐藏先前新增失败。真正修改源码后的新版本可以重新验证。未通过就保留“处理中”，或用 `--decision 暂缓 --reason '具体问题'` 保留原因。不能仅靠一句“已完成”跳过门禁。每规则最多尝试三个不同源码版本，防止无限试错。
-
-## 看中文记录与恢复
-
-```bash
+# 新任务选一个不存在的目录；已有批次跳过 init。
+NT_PASS_BATCH=/home/swy/infini/ninetoothed/agent/我的迁移批次
+python scripts/workflow.py init --output "$NT_PASS_BATCH"
 python scripts/workflow.py status --batch "$NT_PASS_BATCH"
+
+# 恢复已有批次；recover 更新检查点，不自动重放未知设备执行。
 python scripts/workflow.py recover --batch "$NT_PASS_BATCH"
 ```
 
-`status` 只读取并呈现已落盘状态，运行队列持有写锁时也可查看；`recover` 会更新恢复记录，必须取得本批次写锁。
-
-重点文件：
-
-| 文件 | 作用 |
+| 命令 | 作用 |
 | --- | --- |
-| `执行总览.md` | 规则进度、各层执行数量及记录位置 |
-| `规则记录/M01.md` | 中文语义判断和当前结论，可在结构表之后加 `## 语义分析` |
-| `执行记录/执行-xxxx/记录.md` | 逐例通过、失败、跳过、超时、阻塞 |
-| `回归记录/*.md` | 每个节点修改前后对照，是否出现新回归 |
-| `恢复检查点.md` | 哪些执行中断、哪些证据因版本变化失效 |
-| `环境与源码快照.md` | 初始工作树、导入环境与版本依据 |
+| `begin` | 开始一条 M01—M12 规则，同一批次一次一条 |
+| `collect` / `run` | 生成精确节点计划，再执行基线或修改后验证 |
+| `compare` | 逐节点比较；无新增回归仍可能存在旧失败 |
+| `finish` | 检查当前源码的核心与目标证据，记录完成或暂缓 |
+| `status` / `recover` | 查看中文状态、核对中断与过期证据 |
+| `recover-device` | 外部恢复完成后做健康检查，不 reset 设备 |
 
-结构表格字段有固定格式，脚本严格解析；可添加自由叙述，不删除/重复字段。状态记录写入会保留二级标题之后的人工分析。总览可以重建，旧执行证据不覆盖。
+具体参数使用 `python scripts/workflow.py <命令> --help` 查看；状态、设备互斥和故障恢复要求见 [编排与恢复约定](references/编排与恢复约定.md)。
 
-源仓库、规范或目标 HEAD 变化时另开批次。测试/清单变化后重新 collect。工作流脚本、Triton 关键代码、记录到的 CANN 版本或相关环境变化，会使比较条件变化；更换 BishengIR/CANN 仍需按既定流程清理相应 cache 并重启进程。
+## 独立审查怎样运行
 
-## NPU 故障时怎么办
+**通常不需要手动打开两个 agent。** 使用新领域 skill 时，主控在宿主支持委派的情况下，为每轮诊断、最终审查和修复后的复核分别新建全新上下文的 Reviewer，不续用上一轮审查会话。每轮传入当前候选、原始需求与证据，以及完整历史问题和处置记录；新上下文不会清空问题历史。审查包括实现前的 `diagnosis` 和验证后的 `final`；诊断意见不能代替最终批准。
 
-AICore timeout、507014、设备执行进程 signal/超时或健康检查失败，会写全局设备隔离标记，后续案例阻塞。重启 pytest 不等于恢复设备。先查看日志并在外部完成设备恢复，确认没有遗留工作，再执行：
-
-```bash
-python scripts/workflow.py recover-device --batch "$NT_PASS_BATCH" \
-  --device 0 --after-external-recovery
+```text
+约定目标与预算 → 诊断审查 → 实现与验证 → 冻结候选
+→ 独立最终审查 → 修复或反证 → 新候选与复核 → gate → 交付
 ```
 
-该命令只做受限时的真实健康检查，不 reset 硬件。超时清理的 TERM/KILL 等待也有上限；若子进程仍未退出，记录 PID 和进程启动标识，恢复命令会拒绝接管这个仍活着的进程。通过检查后用新执行编号继续，旧失败/中断记录仍在。
+主控在预算内持续组织上述循环，无需用户每轮手动催促；所有阻塞问题经复核关闭、当前候选验收与领域验证及 gate 均通过后完成，非阻塞后续事项明确列出。审查通过不代表代码绝无问题。默认预算是三个不同源码候选、五次 Reviewer 调用，包含诊断、复核和失败重试；可在任务开始时调整。预算和历史问题由主控维护。预算用尽、输入缺失或独立审查失败时保留未完成状态。
 
-全局设备标记在 `~/.cache/ninetoothed-pass-workflow/`。不要手工删标记绕过故障。进程崩溃在 kernel 提交与结果落盘之间时，无法保证“恰好执行一次”；恢复会保留结果未知，不自动重放。
+若宿主无法委派，或 Reviewer 没有成功读到任务，可以手动新开独立会话：
 
-## 工具自身检查
-
-在本 skill 仓库运行：
-
-```bash
-python -m pytest -q
-ruff check scripts tests
-ruff format --check scripts tests
-python /home/swy/.codex/skills/.system/skill-creator/scripts/quick_validate.py .
+```text
+$ninetoothed-compiler-review
+读取任务文件 <绝对路径>，按其中的 profile 和 checkpoint 独立审查。
+先确认任务目标及候选身份；只读源码和证据，将报告写到指定的候选外目录。
 ```
 
-这里验证的是执行器行为，包括锁、超时、信号、状态恢复和门禁；不计入编译器算子通过数，不主动制造真实 NPU hang。各项真实验证和限制记录在 [验收记录](验收记录.md)。
+把报告路径交回主控，由主控组织验证请求、修复复核及最终 gate。Reviewer 不接收 Builder 的整段对话，不修改生产代码；相同模型也可以承担 Reviewer。仅有子 agent 开关或成功创建会话，还不能说明它已经收到任务并完成审查。
 
-## 当前限制
+### 脚本负责什么
 
-- 语义迁移需要运行中的 agent；控制器不自己调用 LLM 或后台反复修改代码。
-- 默认只选现有 `tests/` 算子入口，新增模式先并入原测试并明确扩展清单和分类映射；用户明确要求迁移具体缺失算子时可增加一个最小测试文件，并记录其来源和保留理由。
-- lazy toolchain build 和 runtime 目前同进程，未提供独立 build-only 性能/正确性结论。
-- 本机无 NVIDIA/TileLang runtime 验证环境；旧 Triton 的源码对照不代表它们运行回归已通过。
-- 本地设备锁不等于全机调度器；健康小运算不等于证明所有内核都不会 hang。
-- 这是按成熟持久工作流模式实现的个人单机工具，可靠性范围见实际自测与试运行记录。
+| 工具 | 强制检查的内容 |
+| --- | --- |
+| `freeze` | 工作树与索引分别保存，包含非 ignored Untracked、非 Python 文件、删除状态及执行位；绑定契约、规范和证据 |
+| `check` | 原仓库、输入及冻结副本与候选身份是否一致 |
+| `gate` | 当前候选绑定、final/profile、验收与检查项、冻结证据引用、问题处置及报告稳定性 |
+| `guard` | 用同一协作锁执行前台写入命令，协调 Builder 与门禁 |
+
+`check`/`gate` 失败返回非零；源码、索引、契约、规范或证据改变后，需要重新冻结并复核。`gate` 成功也需要主控核对领域目标：脚本不会启动测试或模型，不认证 Reviewer 来源，也不能证明证据支持结论或代码语义正确。协作锁只约束接入协议的进程，不能阻止直接编辑器或任意绕锁写入。
+
+报告 JSON、冻结命令、锁的用法及交接要求统一维护在 [契约与运行协议](skills/ninetoothed-compiler-review/references/契约与运行协议.md)。需要手动调用时：
+
+```bash
+NT_REVIEW_SCRIPT=/home/swy/infini/ninetoothed-triton-ascend-pass-skill/skills/ninetoothed-compiler-review/scripts/review_gate.py
+python "$NT_REVIEW_SCRIPT" --help
+python "$NT_REVIEW_SCRIPT" check --candidate /绝对路径/任务目录/candidate-1
+python "$NT_REVIEW_SCRIPT" gate --candidate /绝对路径/任务目录/candidate-1 \
+  --review /绝对路径/任务目录/review-1.json \
+  --verification /绝对路径/任务目录/verification-1.json
+```
+
+## 查看结果与继续任务
+
+新开发、性能和共享审查的任务目录放生产仓库外。主控交付时应提供中文报告和以下材料的位置：
+
+| 材料 | 你可以确认什么 |
+| --- | --- |
+| 中文任务记录与契约 | 目标范围、已知失败、预算、当前结论及下一步 |
+| 原始日志、IR/source、测量样本 | 实际运行的命令和结果，区分源码、build 与 runtime |
+| `candidate-*/candidate.json` | 审查绑定的源码与输入身份；候选内不写报告或临时文件 |
+| 独立会话记录、`review-*.json` | Reviewer 是否实际审查，问题如何关闭或保留 |
+| `verification-*.json` 与 gate 输出 | 当前候选的验证覆盖及结构门禁结果 |
+
+旧迁移批次默认在目标仓库 `agent/` 下，先看 `执行总览.md`，再看 `规则记录/`、`执行记录/`、`回归记录/` 和 `恢复检查点.md`。继续任务时将原任务目录或批次路径交给主控；代码、测试或环境已变化的证据需要重新验证。
+
+所有流程保留已有 dirty 和 Untracked。审查证据范围与 Git 提交范围分开：本地 tests 可以入候选，不代表允许暂存或提交。失败、skip、设备阻塞和未测范围应在报告中分别列出。
+
+NPU 超时、507014、执行进程信号或健康检查失败后，沿用现有设备锁和隔离标记。先保存日志并完成外部恢复，再按执行协议健康检查；不能靠重启 pytest、删除标记或更换锁目录继续运行。
+
+## 维护与验证
+
+修改 skill 后，在本仓库运行以下检查。需要已有 pytest-xdist 和 Ruff；不会自动安装依赖。
+
+```bash
+NT_SKILL_CHECK_DIR=$(mktemp -d /tmp/ninetoothed-skill-check.XXXXXXXX) || exit 1
+PYTHONDONTWRITEBYTECODE=1 python -B -m pytest -n 16 -q -p no:cacheprovider \
+  --basetemp "$NT_SKILL_CHECK_DIR/pytest" || exit 1
+ruff check --no-cache scripts tests skills || exit 1
+ruff format --check --no-cache scripts tests skills || exit 1
+for NT_SKILL_DIR in . skills/ninetoothed-ascend-pass-development \
+  skills/ninetoothed-ascend-performance-tuning skills/ninetoothed-compiler-review; do
+  PYTHONDONTWRITEBYTECODE=1 python -B \
+    /home/swy/.codex/skills/.system/skill-creator/scripts/quick_validate.py "$NT_SKILL_DIR" || exit 1
+done
+git --no-optional-locks diff --check || exit 1
+git --no-optional-locks diff --cached --check || exit 1
+```
+
+`tests/` 覆盖旧执行器和 bridge；Skill 格式检查也不证明行为正确。修改 `review_gate.py` 后，还需在仓库外用真实临时 Git 仓库验证有效候选、过期检测、索引与工作树差异、快照篡改、无效报告和锁竞争，保存命令与原始结果。本地行为测试不要求提交到项目 tests，也不计为编译器算子通过。
+
+历史执行器验收见 [验收记录](验收记录.md)。当前任务的审查、正确性与性能结论，以对应任务目录中的实际证据为准。

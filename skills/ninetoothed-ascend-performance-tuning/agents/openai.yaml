@@ -1,0 +1,4 @@
+interface:
+  display_name: "NineToothed Ascend 性能调优"
+  short_description: "面向 ntops.lab 工作负载测量与优化 Ascend 性能，并独立审查"
+  default_prompt: "使用 $ninetoothed-ascend-performance-tuning 推进当前任务，先建立可复现基线，再通过独立审查验收。"

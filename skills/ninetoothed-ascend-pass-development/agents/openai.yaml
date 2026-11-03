@@ -1,0 +1,4 @@
+interface:
+  display_name: "NineToothed 新 pass 开发"
+  short_description: "根据 ntops.lab 失败诊断与修复九齿语义问题，并独立审查验收"
+  default_prompt: "使用 $ninetoothed-ascend-pass-development 推进当前任务，先建立可复现基线，再通过独立审查验收。"
