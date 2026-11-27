@@ -15,10 +15,10 @@ Reviewer 只读生产源码与证据，只向独立结果目录输出报告；�
 
 ## 有限循环
 
-1. 按 [契约与运行协议](references/契约与运行协议.md) 固定目标、profile、验收项、检查项和预算。诊断 checkpoint 在实现前审查根因、责任层和最小方案；无需初始化旧迁移批次。
+1. 按 [契约与运行协议](references/review-protocol.md) 固定目标、profile、验收项、检查项和预算。诊断 checkpoint 在实现前审查根因、责任层和最小方案；无需初始化旧迁移批次。
 2. Builder 实现并执行验证，保存确切命令、环境、导入路径、完整节点结果和必要 IR/source/pass trace。修复先验证正确性；性能任务另有独立测量协议。
 3. 使用本 skill 的 `scripts/review_gate.py freeze` 冻结两个仓库、契约、证据及实际适用规范。审查目录放生产仓库外；本地测试可入审查快照，不等于允许暂存或提交。保留初始脏工作树与相对任务基线的差异。
-4. 按运行协议的“独立委派与交接确认”通过候选外任务文件交接，核对 Reviewer 已读目标及候选身份；交接失败保持未完成。Reviewer 按 [领域审查清单](references/领域审查清单.md) 返回覆盖表、findings 和验证请求。最终输出格式见运行协议。所有历史 findings 随轮次传递；作者可提交反证，关闭需 Reviewer 复核。
+4. 按运行协议的“独立委派与交接确认”通过候选外任务文件交接，核对 Reviewer 已读目标及候选身份；交接失败保持未完成。Reviewer 按 [领域审查清单](references/domain-checklist.md) 返回覆盖表、findings 和验证请求。最终输出格式见运行协议。所有历史 findings 随轮次传递；作者可提交反证，关闭需 Reviewer 复核。
 5. 修复后重新验证、创建新候选，由新建 Reviewer 复核；补充证据也创建新候选并另启一轮。每轮传递全部历史 findings、处置及证据，新上下文不能清空问题历史。新 Reviewer 核对旧问题是否关闭、修复是否引入新问题，并检查当前候选的验收覆盖。无新改动或证据时，不重复开审查碰运气获取批准。候选、契约、策略或证据改变均使旧批准过期。重构放在最终审查前。
 6. Reviewer 批准后运行 `gate`，同时核对领域完成条件。freeze/check/gate 的 CLI 共用协作锁；Builder 对审查输入的写入命令通过 `guard -- command ...` 使用同一锁，具体边界见运行协议。门禁结束前复核候选及报告，锁忙则未完成，不等待或绕过。脚本严格校验身份、覆盖和结果字段；它不能证明模型诚实、语义正确或测试真的运行，必须保留独立会话记录与原始证据供核对。
 
@@ -36,9 +36,9 @@ Reviewer 只读生产源码与证据，只向独立结果目录输出报告；�
 
 执行路径和设备协议以 KDA-Ninetoothed 的 skills/nt-perf-task/SKILL.md、docs/evidence.md
 和 docs/workspace.md 为准；profiling 的采集、summary v2 与比较以 msopprof-report-skill
-的 helpers/README.md 为准。本 Skill 不调用内部 device_probe.py 启动新的设备队列。
-读取本仓库 [职责与外部接口](../../references/职责与外部接口.md) 与
-[三路映射协议](../../references/三路映射协议.md)。
+的 helpers/README.md 为准。本 Skill 不维护设备 runner；当前执行入口与设备锁由 ntops 提供。
+读取本仓库 [职责与外部接口](../../references/interfaces.md) 与
+[三路映射协议](../../references/mapping-protocol.md)。
 
 NT_SKILL_ROOT 为解析安装链接后的本仓库根目录；路径由任务配置提供。
 

@@ -35,6 +35,6 @@ ASCEND_RT_VISIBLE_DEVICES 由用户/执行器明确设置；未设置时按 KDA 
 
 外部 profiler 必须在同一设备锁和健康协议内执行。当前 KDA 文档说明公共 CLI 没有通用
 profiler-command；接口未就绪时停止采集并记录缺口，不能只限制可见性而无锁运行。
-旧迁移执行器保留以支持历史批次，不作为新性能任务的另一套设备管理。
+旧迁移执行器已退役；历史恢复仅按 docs/history/legacy-migration/recovery.md 固定 Git 版本调查，不另开设备队列。
 
 全局 review 锁与物理设备锁职责独立；review gate 本身不认证独立会话，也不执行测试。

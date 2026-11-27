@@ -51,8 +51,8 @@ python "$NT_REVIEW_SCRIPT" freeze \
   --evidence "$NT_REVIEW_TASK/raw-worker.log" \
   --policy "$NT_REVIEW_TASK/中文契约.md" \
   --policy "$NT_REVIEW_SKILL/SKILL.md" \
-  --policy "$NT_REVIEW_SKILL/references/契约与运行协议.md" \
-  --policy "$NT_REVIEW_SKILL/references/领域审查清单.md" \
+  --policy "$NT_REVIEW_SKILL/references/review-protocol.md" \
+  --policy "$NT_REVIEW_SKILL/references/domain-checklist.md" \
   --policy "$NT_REVIEW_SCRIPT"
 ```
 

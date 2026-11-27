@@ -1,0 +1,64 @@
+name: offline-skills
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      wiki_repository:
+        description: 'GitHub org/repo containing the pinned CompilerWiki checkout'
+        required: true
+        type: string
+      wiki_revision:
+        description: 'Full immutable commit of the case v2 schema and CLI'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    env:
+      WIKI_REPOSITORY: ${{ inputs.wiki_repository || vars.COMPILER_WIKI_REPOSITORY }}
+      WIKI_REVISION: ${{ inputs.wiki_revision || vars.COMPILER_WIKI_REVISION }}
+      NT_WIKI_ROOT: ${{ github.workspace }}/.references/wiki
+      MSOPPROF_SKILL: ${{ github.workspace }}/.references/profiler
+      NT_NINETOOTHED_ROOT: ${{ github.workspace }}/.references/compiler
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Require explicit Wiki repository and immutable revision
+        run: |
+          python - <<'PY'
+          import os, re
+          assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', os.environ['WIKI_REPOSITORY']), 'Set COMPILER_WIKI_REPOSITORY (local Wiki has no remote)'
+          assert re.fullmatch(r'[0-9a-f]{40}', os.environ['WIKI_REVISION']), 'Set COMPILER_WIKI_REVISION to the tested full commit'
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WIKI_REPOSITORY }}
+          ref: ${{ env.WIKI_REVISION }}
+          path: .references/wiki
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: zebra-uestc/msopprof-report-skill
+          ref: f4af03cc1f4aa2d546fd9a08372c1dd8109bc214
+          path: .references/profiler
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: zebra-uestc/ninetoothed
+          ref: 17cb653c14340a7f1875b65e666ae6aa6aef77a5
+          path: .references/compiler
+          persist-credentials: false
+      - name: Install pinned CPU dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Offline tests
+        run: pytest
+      - name: Verify optimization mapping
+        run: python scripts/check_mapping.py --wiki-root "$NT_WIKI_ROOT" --ninetoothed-root "$NT_NINETOOTHED_ROOT"
+      - name: Lint
+        run: ruff check .
