@@ -16,9 +16,9 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     init = commands.add_parser("init", help="建立中文批次、规则清单和源码快照")
     init.add_argument("--output", required=True)
-    init.add_argument("--source", default="/home/swy/infini/ninetoothed-swy")
-    init.add_argument("--target", default="/home/swy/infini/ninetoothed")
-    init.add_argument("--policy", default="/home/swy/infini/ninetoothed.skill")
+    init.add_argument("--source", required=True)
+    init.add_argument("--target", required=True)
+    init.add_argument("--policy", required=True)
     for name in (
         "collect",
         "run",
@@ -56,7 +56,9 @@ def parser():
         if name == "run":
             sub.add_argument("--plan", required=True, type=Path)
             sub.add_argument("--phase", choices=("基线", "修改后"), required=True)
-            sub.add_argument("--device", default="0")
+            sub.add_argument(
+                "--device", help="explicit physical device; required for device plans"
+            )
             sub.add_argument("--timeout", type=float, default=120)
             sub.add_argument("--budget", type=float, default=1800)
         if name == "compare":
@@ -73,7 +75,7 @@ def parser():
             sub.add_argument("--reason", required=True)
             sub.add_argument("--comparisons", nargs="*", type=Path, default=[])
         if name == "recover-device":
-            sub.add_argument("--device", default="0")
+            sub.add_argument("--device", required=True)
             sub.add_argument(
                 "--after-external-recovery",
                 action="store_true",

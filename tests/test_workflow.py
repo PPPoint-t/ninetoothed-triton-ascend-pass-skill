@@ -209,8 +209,8 @@ def test_collect_zero_is_error(batch, monkeypatch):
 def test_execution_and_comparison_preserve_success(batch, monkeypatch):
     fake_execution(monkeypatch)
     p = plan(batch)
-    before = engine.execute(batch, p, "基线")
-    after = engine.execute(batch, p, "修改后")
+    before = engine.execute(batch, p, "基线", device="7")
+    after = engine.execute(batch, p, "修改后", device="7")
     comparison = engine.compare_runs(batch, before, after)
     assert fields(comparison)["门禁"] == "通过"
     assert fields(after / "记录.md")["通过数"] == "1"
@@ -224,9 +224,9 @@ def test_pass_cannot_turn_into_failure_or_missing(
 ):
     p = plan(batch)
     fake_execution(monkeypatch)
-    before = engine.execute(batch, p, "基线")
+    before = engine.execute(batch, p, "基线", device="7")
     fake_execution(monkeypatch, after_status, reason)
-    after = engine.execute(batch, p, "修改后")
+    after = engine.execute(batch, p, "修改后", device="7")
     comparison = engine.compare_runs(batch, before, after)
     assert fields(comparison)["新增回归数"] == "1"
 
@@ -234,17 +234,17 @@ def test_pass_cannot_turn_into_failure_or_missing(
 def test_changed_failure_not_treated_as_known(batch, monkeypatch):
     p = plan(batch)
     fake_execution(monkeypatch, "失败", "旧错误")
-    before = engine.execute(batch, p, "基线")
+    before = engine.execute(batch, p, "基线", device="7")
     fake_execution(monkeypatch, "失败", "不同错误")
-    after = engine.execute(batch, p, "修改后")
+    after = engine.execute(batch, p, "修改后", device="7")
     assert fields(engine.compare_runs(batch, before, after))["门禁"] == "失败"
 
 
 def test_known_failure_remains_visible(batch, monkeypatch):
     p = plan(batch)
     fake_execution(monkeypatch, "失败", "相同错误")
-    before = engine.execute(batch, p, "基线")
-    after = engine.execute(batch, p, "修改后")
+    before = engine.execute(batch, p, "基线", device="7")
+    after = engine.execute(batch, p, "修改后", device="7")
     comparison = fields(engine.compare_runs(batch, before, after))
     assert comparison["门禁"] == "通过" and comparison["原有失败数"] == "1"
 
@@ -252,9 +252,9 @@ def test_known_failure_remains_visible(batch, monkeypatch):
 def test_environment_change_blocks_comparison(batch, monkeypatch):
     p = plan(batch)
     fake_execution(monkeypatch)
-    before = engine.execute(batch, p, "基线")
+    before = engine.execute(batch, p, "基线", device="7")
     monkeypatch.setattr(engine, "environment", lambda: {"compiler": "changed"})
-    after = engine.execute(batch, p, "修改后")
+    after = engine.execute(batch, p, "修改后", device="7")
     with pytest.raises(WorkflowError, match="环境摘要"):
         engine.compare_runs(batch, before, after)
 
@@ -267,7 +267,7 @@ def test_test_change_invalidates_plan(batch, monkeypatch):
         "def test_add(): assert True\n",
     )
     with pytest.raises(WorkflowError, match="测试或配置已变化"):
-        engine.execute(batch, p, "基线")
+        engine.execute(batch, p, "基线", device="7")
 
 
 def test_fatal_device_error_stops_queue(batch, monkeypatch):
@@ -288,10 +288,10 @@ def test_fatal_device_error_stops_queue(batch, monkeypatch):
             ),
         ],
     )
-    directory = engine.execute(batch, p, "基线")
+    directory = engine.execute(batch, p, "基线", device="7")
     results = read_table(directory / "记录.md", engine.RESULT_HEADERS)
     assert [r["结果"] for r in results] == ["失败", "阻塞"]
-    assert fields(engine.device_paths("0")[1])["状态"] == "隔离"
+    assert fields(engine.device_paths("7")[1])["状态"] == "隔离"
 
 
 def test_missing_observation_is_failure(tmp_path):
@@ -306,14 +306,14 @@ def test_missing_observation_is_failure(tmp_path):
 def test_incomplete_execution_cannot_compare(batch, monkeypatch):
     fake_execution(monkeypatch)
     p = plan(batch)
-    before = engine.execute(batch, p, "基线")
-    after = engine.execute(batch, p, "修改后")
+    before = engine.execute(batch, p, "基线", device="7")
+    after = engine.execute(batch, p, "修改后", device="7")
     state = fields(after / "记录.md")
     write_fields(after / "记录.md", "模拟进程中断", {**state, "状态": "执行中"})
     with pytest.raises(WorkflowError, match="未完整结束"):
         engine.compare_runs(batch, before, after)
     with pytest.raises(WorkflowError, match="遗留执行中"):
-        engine.execute(batch, p, "修改后")
+        engine.execute(batch, p, "修改后", device="7")
     engine.recover(batch)
     assert fields(after / "记录.md")["状态"] == "中断待核对"
 
@@ -340,18 +340,18 @@ def test_three_source_revision_limit(batch, monkeypatch):
     cfg = engine.config(batch)
     for revision in range(3):
         atomic_write(Path(cfg["目标仓库"]) / "src/compute.py", f"value = {revision}\n")
-        engine.execute(batch, p, "修改后")
+        engine.execute(batch, p, "修改后", device="7")
     atomic_write(Path(cfg["目标仓库"]) / "src/compute.py", "value = 4\n")
     with pytest.raises(WorkflowError, match="三次"):
-        engine.execute(batch, p, "修改后")
+        engine.execute(batch, p, "修改后", device="7")
 
 
 def test_other_device_owner_does_not_poison_device(batch, monkeypatch):
     p = plan(batch, "设备")
-    with lock(engine.device_paths("0")[0]):
+    with lock(engine.device_paths("7")[0]):
         with pytest.raises(WorkflowError, match="占用锁"):
-            engine.execute(batch, p, "基线")
-    assert not engine.device_paths("0")[1].exists()
+            engine.execute(batch, p, "基线", device="7")
+    assert not engine.device_paths("7")[1].exists()
 
 
 @pytest.mark.parametrize("backend", ("npu", "ascend"))
@@ -367,10 +367,19 @@ def test_environment_failure_does_not_quarantine_hardware(batch, monkeypatch):
 
     monkeypatch.setattr(engine, "health_probe", missing_driver)
     with pytest.raises(WorkflowError, match="未安装"):
-        engine.execute(batch, plan(batch, "设备"), "基线")
-    assert not engine.device_paths("0")[1].exists()
+        engine.execute(batch, plan(batch, "设备"), "基线", device="7")
+    assert not engine.device_paths("7")[1].exists()
     row = read_table(batch / "执行记录/执行-0001/记录.md", engine.RESULT_HEADERS)[0]
     assert row["结果"] == "阻塞"
+
+
+def test_device_plan_requires_explicit_physical_device(batch, monkeypatch):
+    def unexpected_probe(*args, **kwargs):
+        pytest.fail("missing physical device must be rejected before device activity")
+
+    monkeypatch.setattr(engine, "health_probe", unexpected_probe)
+    with pytest.raises(WorkflowError, match="显式指定物理设备"):
+        engine.execute(batch, plan(batch, "设备"), "基线")
 
 
 def test_inherited_device_lock_survives_owner_crash(tmp_path):
@@ -404,9 +413,9 @@ def test_inherited_device_lock_survives_owner_crash(tmp_path):
 
 
 def test_unknown_inflight_device_blocks_other_batches(batch):
-    write_fields(engine.device_paths("0")[1], "结果未知", {"状态": "执行中"})
+    write_fields(engine.device_paths("7")[1], "结果未知", {"状态": "执行中"})
     with pytest.raises(WorkflowError, match="设备已隔离"):
-        engine.health_probe(batch, "0")
+        engine.health_probe(batch, "7")
 
 
 @pytest.mark.parametrize("fatal", (False, True))
@@ -417,8 +426,8 @@ def test_probe_distinguishes_environment_and_fatal_errors(batch, monkeypatch, fa
 
     monkeypatch.setattr(engine, "bounded_process", probe)
     with pytest.raises(WorkflowError, match="健康检查未通过"):
-        engine.health_probe(batch, "0")
-    assert engine.device_paths("0")[1].exists() == fatal
+        engine.health_probe(batch, "7")
+    assert engine.device_paths("7")[1].exists() == fatal
 
 
 def test_status_is_read_only_while_writer_holds_lock(batch, capsys):
@@ -446,7 +455,7 @@ def test_stubborn_process_does_not_hang_controller(tmp_path, monkeypatch):
 
 def test_residual_process_blocks_even_explicit_recovery(batch):
     write_fields(
-        engine.device_paths("0")[1],
+        engine.device_paths("7")[1],
         "残留宿主进程",
         {
             "状态": "隔离",
@@ -455,18 +464,18 @@ def test_residual_process_blocks_even_explicit_recovery(batch):
         },
     )
     with pytest.raises(WorkflowError, match="残留进程"):
-        engine.health_probe(batch, "0", clear=True)
+        engine.health_probe(batch, "7", clear=True)
 
 
 def test_rerun_cannot_hide_earlier_new_failure(batch, monkeypatch):
     engine.begin_rule(batch, "M01")
     p = plan(batch)
     fake_execution(monkeypatch)
-    before = engine.execute(batch, p, "基线")
+    before = engine.execute(batch, p, "基线", device="7")
     fake_execution(monkeypatch, "失败", "偶发新失败")
-    engine.execute(batch, p, "修改后")
+    engine.execute(batch, p, "修改后", device="7")
     fake_execution(monkeypatch)
-    after = engine.execute(batch, p, "修改后")
+    after = engine.execute(batch, p, "修改后", device="7")
     comparison = engine.compare_runs(batch, before, after)
     assert fields(comparison)["门禁"] == "通过"
     with pytest.raises(WorkflowError, match="不能用重跑通过掩盖"):
@@ -479,13 +488,13 @@ def test_old_source_failure_does_not_block_actual_fix(batch, monkeypatch):
     engine.begin_rule(batch, "M01")
     p = plan(batch)
     fake_execution(monkeypatch)
-    before = engine.execute(batch, p, "基线")
+    before = engine.execute(batch, p, "基线", device="7")
     fake_execution(monkeypatch, "失败", "旧实现问题")
-    engine.execute(batch, p, "修改后")
+    engine.execute(batch, p, "修改后", device="7")
     cfg = engine.config(batch)
     atomic_write(Path(cfg["目标仓库"]) / "src/compute.py", "value = 2\n")
     fake_execution(monkeypatch)
-    after = engine.execute(batch, p, "修改后")
+    after = engine.execute(batch, p, "修改后", device="7")
     comparison = engine.compare_runs(batch, before, after)
     engine.reject_hidden_retry_failures(
         batch, "M01", [comparison], fields(after / "记录.md")["源码摘要"]

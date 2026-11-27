@@ -1,0 +1,194 @@
+{
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "summary_schema_version": {
+      "const": 2
+    },
+    "symptom_basis": {
+      "const": "hypothesis"
+    },
+    "symptoms": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "scalar-overhead",
+          "memory-bound",
+          "compute-bound",
+          "sync-stall",
+          "core-imbalance",
+          "resource-limit",
+          "launch-overhead"
+        ]
+      }
+    },
+    "signal_rules": {
+      "type": "array",
+      "minItems": 7,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "symptom": {
+            "enum": [
+              "scalar-overhead",
+              "memory-bound",
+              "compute-bound",
+              "sync-stall",
+              "core-imbalance",
+              "resource-limit",
+              "launch-overhead"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "dominance",
+              "positive",
+              "spread",
+              "external"
+            ]
+          },
+          "selectors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "group": {
+                  "const": "PipeUtilization"
+                },
+                "field_pattern": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "role",
+                "group",
+                "field_pattern"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "boundary": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "id",
+          "symptom",
+          "mode",
+          "selectors",
+          "boundary"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "knowledge": {
+      "type": "array",
+      "minItems": 13,
+      "maxItems": 13,
+      "items": {
+        "type": "object",
+        "properties": {
+          "wiki_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "pattern",
+              "technique"
+            ]
+          },
+          "symptoms": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "guards": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "boundary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "pattern": "^src/ninetoothed/[a-z_]+(?:/[a-z_]+)*\\.py$"
+                },
+                "qualified_symbol": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z_0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*$"
+                },
+                "capability": {
+                  "enum": [
+                    "extension-point",
+                    "existing-consumer",
+                    "requires-new-analysis",
+                    "downstream-only"
+                  ]
+                }
+              },
+              "required": [
+                "path",
+                "qualified_symbol",
+                "capability"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "wiki_id",
+          "kind",
+          "symptoms",
+          "guards",
+          "boundary",
+          "targets"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "summary_schema_version",
+    "symptom_basis",
+    "symptoms",
+    "signal_rules",
+    "knowledge"
+  ],
+  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Evidence-safe Ascend optimization mapping"
+}

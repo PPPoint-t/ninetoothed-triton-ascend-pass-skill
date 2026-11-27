@@ -587,7 +587,7 @@ def assess_case(result, observation, log, layer):
     return status, reason, False
 
 
-def execute(run, plan, phase, device="0", timeout=120, budget=1800):
+def execute(run, plan, phase, device=None, timeout=120, budget=1800):
     run, plan = Path(run).resolve(), Path(plan).resolve()
     if not plan.is_relative_to(run) or timeout <= 0 or budget <= 0:
         raise WorkflowError("计划必须在本批次内，时限/预算必须为正数")
@@ -610,6 +610,10 @@ def execute(run, plan, phase, device="0", timeout=120, budget=1800):
         if row["测试节点"].split("[")[0] not in allowed:
             raise WorkflowError("计划包含清单外入口")
     layer = info["验证层"]
+    if layer == "设备":
+        if device is None:
+            raise WorkflowError("设备计划必须显式指定物理设备")
+        device_paths(device)
     if layer == "设备" and any(r["后端"] != "triton-ascend" for r in rows):
         raise WorkflowError("设备主队列只接受 triton-ascend；旧 Triton 保留源码对照")
     active_rule = "仅回归"

@@ -9,7 +9,7 @@ description: 根据 ntops.lab 的失败在 NineToothed 0.26 上诊断 Ascend 编
 
 ## 工作边界
 
-- 默认编译器 `/home/swy/infini/ninetoothed`，算子库 `/home/swy/infini/ntops.lab`。先检查两仓库的分支、HEAD、暂存/未暂存修改、Untracked 文件和实际 Python 导入路径；保护已有修改。
+- 默认编译器 `${NT_NINETOOTHED_ROOT}`，算子库 `${NTOPS_LAB}`。先检查两仓库的分支、HEAD、暂存/未暂存修改、Untracked 文件和实际 Python 导入路径；保护已有修改。
 - 读取可用的 `ninetoothed-compiler-development` 和 `compiler-pass-pipeline`；结构性修改再读共享架构规范。历史迁移 skill 只用于确实需要对照旧版本的任务，不继承其固定规则表、禁止运行 ntops 或测试文件阶段限制。
 - 使用本 skill 的 [工作契约](references/工作契约.md) 定义任务、验证和独立审查交付。用户仅要求诊断或测试时，按其范围执行，不自动修改代码。
 - 保留本地 tests 与提交范围的区别。用户当前不准备提交 tests，不暂存、提交、推送或清理它们；必要的测试修改仍需服从本轮任务范围。
@@ -37,3 +37,23 @@ description: 根据 ntops.lab 的失败在 NineToothed 0.26 上诊断 Ascend 编
 独立审查由本仓库共享的 `ninetoothed-compiler-review` skill 执行，使用 `pass-development` profile；先解析本 skill 安装链接，再定位同级目录。缺失时明确审查尚未执行，不用 Builder 自评代替独立批准。
 
 输出中文任务结论：根因、实际修改层、真实命令和结果、已解决/持续失败节点、审查问题处置、未测范围与候选身份。确定性完成门禁由共享执行器判定，模型 LGTM 不能替代执行结果。
+
+## 外部职责与证据映射
+
+执行路径和设备协议以 KDA-Ninetoothed 的 skills/nt-perf-task/SKILL.md、docs/evidence.md
+和 docs/workspace.md 为准；profiling 的采集、summary v2 与比较以 msopprof-report-skill
+的 helpers/README.md 为准。本 Skill 不调用内部 device_probe.py 启动新的设备队列。
+读取本仓库 [职责与外部接口](../../references/职责与外部接口.md) 与
+[三路映射协议](../../references/三路映射协议.md)。
+
+NT_SKILL_ROOT 为解析安装链接后的本仓库根目录；路径由任务配置提供。
+
+```bash
+python "$NT_SKILL_ROOT/scripts/check_mapping.py" \
+  --wiki-root "$NT_WIKI_ROOT" --ninetoothed-root "$NT_NINETOOTHED_ROOT"
+python "$NT_SKILL_ROOT/scripts/map_profile.py" --summary "$SUMMARY_JSON"
+```
+
+先检查绑定，再读取 stdout JSON 的分 task/core 假设、原行证据、拒绝原因和候选修改入口。
+不得把自动 hypothesis 升级成 observed；映射不证明实现、因果或收益。
+资源分配与 Host 开销必须补独立证据；原始 summary 与映射/页/源码身份进入 KDA 冻结包。

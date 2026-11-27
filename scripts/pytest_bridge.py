@@ -23,6 +23,7 @@ NAMES = {
 ORIGINAL_OPERATOR_GROUPS = {
     "tests/test_add.py": "逐元素索引",
     "tests/test_clone.py": "逐元素索引",
+    "tests/test_clamp.py": "逐元素索引",
     "tests/test_data_ptr.py": "逐元素索引",
     "tests/test_expand.py": "逐元素索引",
     "tests/test_pad.py": "逐元素索引",
@@ -53,7 +54,7 @@ def classification(item):
             (k for k, names in NAMES.items() if params.get("name") in names.split()),
             ORIGINAL_OPERATOR_GROUPS.get(item.nodeid.split("::", 1)[0], "未知"),
         )
-    return str(backend), group
+    return str(getattr(backend, "target", backend)), group
 
 
 def pytest_configure(config):
@@ -73,6 +74,12 @@ def pytest_configure(config):
     if Path(ninetoothed.__file__).resolve() != root / "src/ninetoothed/__init__.py":
         raise pytest.UsageError("导入的 ninetoothed 不是所选目标工作树")
     expected = os.environ["NT_PASS_BACKEND"]
+    if expected not in {"triton", "triton-ascend"} or os.environ.get(
+        "NT_PASS_LAYER"
+    ) not in {"源码", "设备"}:
+        raise pytest.UsageError("未知验证层或目标后端")
+    if not os.environ.get("NT_PASS_NODE"):
+        raise pytest.UsageError("证据观测必须指定精确 NT_PASS_NODE")
     source_only = os.environ["NT_PASS_LAYER"] == "源码"
     original_compile, original_call = Compiler.compile, Handle.__call__
 
@@ -84,6 +91,13 @@ def pytest_configure(config):
         trace = tuple(compilation.pass_trace)
         if f"ssa.{expected}.optimize_schedule" not in trace:
             raise AssertionError("实际 pass trace 缺少目标 schedule pass")
+        if (
+            not isinstance(artifact.primary_source, str)
+            or not artifact.primary_source.strip()
+        ):
+            raise AssertionError("实际编译产物没有源码")
+        if compilation.kernel.ssa is None:
+            raise AssertionError("实际编译产物没有最终 SSA")
         fingerprint = hashlib.sha256(artifact.primary_source.encode()).hexdigest()
         row = (actual, compilation.target.platform.name, fingerprint, ", ".join(trace))
         if row not in config._workflow_artifacts:
@@ -154,7 +168,10 @@ def pytest_runtest_teardown(item):
     config = item.config
     if not os.environ.get("NT_PASS_EVIDENCE"):
         return
-    passed = any(r.when == "call" and r.passed for r in config._workflow_reports)
+    passed = any(
+        r.when == "call" and r.passed and r.nodeid == item.nodeid
+        for r in config._workflow_reports
+    )
     if not passed:
         return
     if not config._workflow_artifacts:
@@ -187,7 +204,15 @@ def pytest_sessionfinish(session, exitstatus):
     failed = [r for r in reports if r.failed]
     skipped = [r for r in reports if r.skipped]
     passed = any(r.when == "call" and r.passed for r in reports)
-    status = "失败" if failed else "跳过" if skipped else "通过" if passed else "未执行"
+    status = (
+        "失败"
+        if failed or (passed and int(exitstatus) != 0)
+        else "跳过"
+        if skipped
+        else "通过"
+        if passed
+        else "未执行"
+    )
     reasons = []
     for report in failed:
         crash = getattr(report.longrepr, "reprcrash", None)

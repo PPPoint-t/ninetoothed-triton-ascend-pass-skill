@@ -7,9 +7,9 @@ description: 将 NineToothed 0.25 的 Ascend 专用规则迁移到 0.26 架构�
 
 ## 先读取与定位
 
-默认源仓库 `/home/swy/infini/ninetoothed-swy`，目标仓库 `/home/swy/infini/ninetoothed`；源只读，保护目标现存 dirty 修改。先检查真实分支、HEAD、diff 与导入路径，不执行 reset、stash、commit、push、安装依赖或设备 reset。
+默认源仓库 `${NT_LEGACY_COMPILER_ROOT}`，目标仓库 `${NT_NINETOOTHED_ROOT}`；源只读，保护目标现存 dirty 修改。先检查真实分支、HEAD、diff 与导入路径，不执行 reset、stash、commit、push、安装依赖或设备 reset。
 
-先读取 `/home/swy/infini/ninetoothed.skill/ninetoothed-compiler-development/SKILL.md`、`compiler-multibackend-porting/SKILL.md`、`compiler-pass-pipeline/SKILL.md` 及所需架构 reference。缺少规范时停止并解释，不跳过约束。用户的最小接入指示优先于通用建议。
+先读取 `${NT_COMPILER_SKILLS_ROOT}/ninetoothed-compiler-development/SKILL.md`、`compiler-multibackend-porting/SKILL.md`、`compiler-pass-pipeline/SKILL.md` 及所需架构 reference。缺少规范时停止并解释，不跳过约束。用户的最小接入指示优先于通用建议。
 
 读取本 skill 的 [迁移规则表](references/迁移规则表.md)，涉及执行/恢复时读取 [编排与恢复约定](references/编排与恢复约定.md)。脚本所在目录是本文件的 `scripts/`；可从安装链接解析真实路径，不依赖 shell 当前目录。
 
@@ -18,7 +18,7 @@ description: 将 NineToothed 0.25 的 Ascend 专用规则迁移到 0.26 架构�
 1. 已有批次先 `recover`、`status`；无批次用 `init` 创建目标 `agent/` 下中文记录。命令见 [中文 README](README.md)。
 2. 选下一条规则并 `begin`，以旧最终树为准，不重放已删除的历史 workaround。每次只处理一条。
 3. 先做算子发现，再做测试：在目标 `tests/` 中按语义名称、`ntl`/backend 调用、fixture 和 pytest node 搜索对应算子。若已有相关入口，先直接运行它建立 0.26 基线，不先读取旧 pass 就改代码；测试只选目标 `tests/` 下算子，不运行 ntops，不裸跑整个 tests/。
-4. 若目标 `tests/` 没有能表达该语义的入口，才从只读 `/home/swy/infini/ntops` 查找对应 kernel 和测试，迁移一个最小、单一语义案例。记录来源、输入 shape/dtype/stride、设备、预期行为和唯一覆盖缺口；不能为了方便复制一组通用测试或创建 lockstep 矩阵。
+4. 若目标 `tests/` 没有能表达该语义的入口，才从只读 `${NT_LEGACY_OPS_ROOT}` 查找对应 kernel 和测试，迁移一个最小、单一语义案例。记录来源、输入 shape/dtype/stride、设备、预期行为和唯一覆盖缺口；不能为了方便复制一组通用测试或创建 lockstep 矩阵。
 5. 把基线按 source/lowering、toolchain build、runtime correctness 分层记录。根据结果做明确判断：0.26 已通过则记录“无需迁移”；部分通过则定位到具体 SSA op/def-use/shape/dtype 路径；完全失败才分析 0.25 pass。源码通过不能替代运行时正确，设备超时不能当普通算子失败。
 6. 将 0.25 workaround 拆成最小可验证变换，每次只迁移一个变换并立即运行同一算子回归，再跑一组非目标核心回归。保留删除旧改动的 baseline、单变换 variant 和必要的组合 variant；找到最小能修复失败路径的版本后停止，不整体搬运旧 pass。
 7. 必要实现放 Ascend 私有 pass/strategy/materializer。改动之前保存本轮相关文件和 patch，区别用户既有修改；公共层仅在有具体、可复现的后端无关扩展点阻塞证据时最小修改。前端、共享 emitter、SSA 公共拼接已经足够表达时，不为迁移方便增加新层。

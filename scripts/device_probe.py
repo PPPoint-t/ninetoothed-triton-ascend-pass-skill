@@ -1,6 +1,7 @@
 """Bounded subprocess entry point for a real NPU health check."""
 
 import importlib.metadata
+import os
 import sys
 from pathlib import Path
 
@@ -15,6 +16,9 @@ def validate_driver_target(target):
 
 
 def main():
+    visible = os.environ.get("ASCEND_RT_VISIBLE_DEVICES", "")
+    if not visible.isdecimal():
+        raise RuntimeError("健康检查需要显式暴露一张物理卡")
     import torch
     import torch_npu  # noqa: F401
     import triton
@@ -22,10 +26,10 @@ def main():
 
     if not torch.npu.is_available():
         raise RuntimeError("没有可用 NPU")
-    torch.npu.set_device(0)
+    device = torch.device("npu", torch.npu.current_device())
     active = driver.active.get_current_target()
     validate_driver_target(active)
-    x = torch.arange(8, dtype=torch.float32, device="npu:0")
+    x = torch.arange(8, dtype=torch.float32, device=device)
     y = x + 1
     torch.npu.synchronize()
     torch.testing.assert_close(y.cpu(), torch.arange(8, dtype=torch.float32) + 1)
@@ -35,7 +39,7 @@ def main():
         {
             "状态": "通过",
             "芯片": torch.npu.get_device_name(0),
-            "逻辑设备": "npu:0",
+            "逻辑设备": str(device),
             "实际驱动": str(active),
             "Triton 导入版本": triton.__version__,
             "Triton 模块路径": triton.__file__,

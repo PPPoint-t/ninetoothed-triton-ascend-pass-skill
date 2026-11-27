@@ -9,7 +9,7 @@ description: 在 NineToothed Ascend 正确性成立后，对 ntops.lab 工作负
 
 ## 开始前
 
-- 定位 `/home/swy/infini/ninetoothed` 和 `/home/swy/infini/ntops.lab`，记录源码和工作树身份、实际导入路径与工具链；保留用户现有修改和暂不提交 tests 的选择。
+- 定位 `${NT_NINETOOTHED_ROOT}` 和 `${NTOPS_LAB}`，记录源码和工作树身份、实际导入路径与工具链；保留用户现有修改和暂不提交 tests 的选择。
 - 读取可用的 `ninetoothed-compiler-development`、`compiler-performance-tuning`，本 skill 的 [测量契约](references/测量契约.md)，以及当前设备管理协议。
 - 对目标 workload 先运行正确性验证。数值误差、编译失败、设备错误先归因，必要时切换新 pass 开发 skill；不把正确性门禁改为性能权衡。
 - 与独立 Reviewer 固定测量契约：比较对象、输入集合、计时指标、精度要求、收益目标、允许回退及执行预算。目标变更要留痕，不在看到结果后删去不利点。
@@ -41,3 +41,23 @@ NPU 继续使用现有物理卡锁、隔离标记和恢复协议。测量不能�
 ## 交付
 
 中文报告给出目标矩阵、baseline/candidate 身份、真实命令、计时范围、重复方式、逐点速度及波动、数值误差、收益和回退、生成程序变化、审查处置与未覆盖范围。编译、kernel 和端到端时间分开。生产仓库外保存原始证据，不自动暂存、提交或推送。
+
+## 外部职责与证据映射
+
+执行路径和设备协议以 KDA-Ninetoothed 的 skills/nt-perf-task/SKILL.md、docs/evidence.md
+和 docs/workspace.md 为准；profiling 的采集、summary v2 与比较以 msopprof-report-skill
+的 helpers/README.md 为准。本 Skill 不调用内部 device_probe.py 启动新的设备队列。
+读取本仓库 [职责与外部接口](../../references/职责与外部接口.md) 与
+[三路映射协议](../../references/三路映射协议.md)。
+
+NT_SKILL_ROOT 为解析安装链接后的本仓库根目录；路径由任务配置提供。
+
+```bash
+python "$NT_SKILL_ROOT/scripts/check_mapping.py" \
+  --wiki-root "$NT_WIKI_ROOT" --ninetoothed-root "$NT_NINETOOTHED_ROOT"
+python "$NT_SKILL_ROOT/scripts/map_profile.py" --summary "$SUMMARY_JSON"
+```
+
+先检查绑定，再读取 stdout JSON 的分 task/core 假设、原行证据、拒绝原因和候选修改入口。
+不得把自动 hypothesis 升级成 observed；映射不证明实现、因果或收益。
+资源分配与 Host 开销必须补独立证据；原始 summary 与映射/页/源码身份进入 KDA 冻结包。

@@ -1,0 +1,507 @@
+{
+  "schema_version": 1,
+  "summary_schema_version": 2,
+  "symptom_basis": "hypothesis",
+  "symptoms": [
+    "scalar-overhead",
+    "memory-bound",
+    "compute-bound",
+    "sync-stall",
+    "core-imbalance",
+    "resource-limit",
+    "launch-overhead"
+  ],
+  "signal_rules": [
+    {
+      "id": "scalar-dominance",
+      "symptom": "scalar-overhead",
+      "mode": "dominance",
+      "selectors": [
+        {
+          "role": "scalar",
+          "group": "PipeUtilization",
+          "field_pattern": "(?:aic|aiv|aicore|aivector)_scalar_ratio"
+        },
+        {
+          "role": "compute",
+          "group": "PipeUtilization",
+          "field_pattern": "(?:aic|aiv|aicore|aivector)_(?:vec|cube|mac)_ratio"
+        },
+        {
+          "role": "mte2",
+          "group": "PipeUtilization",
+          "field_pattern": "(?:aic|aiv|aicore|aivector)_mte2_ratio"
+        }
+      ],
+      "boundary": "相对活跃度只提供 Scalar 路径假设；需关联循环、地址或谓词源码。"
+    },
+    {
+      "id": "memory-pressure",
+      "symptom": "memory-bound",
+      "mode": "dominance",
+      "selectors": [
+        {
+          "role": "mte2",
+          "group": "PipeUtilization",
+          "field_pattern": "(?:aic|aiv|aicore|aivector)_mte2_ratio"
+        },
+        {
+          "role": "compute",
+          "group": "PipeUtilization",
+          "field_pattern": "(?:aic|aiv|aicore|aivector)_(?:vec|cube|mac)_ratio"
+        }
+      ],
+      "boundary": "MTE2/compute 大于 1 是同核样本启发，不证明带宽饱和或具体存储层根因。"
+    },
+    {
+      "id": "compute-pressure",
+      "symptom": "compute-bound",
+      "mode": "dominance",
+      "selectors": [
+        {
+          "role": "compute",
+          "group": "PipeUtilization",
+          "field_pattern": "(?:aic|aiv|aicore|aivector)_(?:vec|cube|mac)_ratio"
+        },
+        {
+          "role": "mte2",
+          "group": "PipeUtilization",
+          "field_pattern": "(?:aic|aiv|aicore|aivector)_mte2_ratio"
+        }
+      ],
+      "boundary": "计算活跃度不等于峰值利用率；需匹配精度、时间和有来源的 per-core peak。"
+    },
+    {
+      "id": "pipe-wait",
+      "symptom": "sync-stall",
+      "mode": "positive",
+      "selectors": [
+        {
+          "role": "wait",
+          "group": "PipeUtilization",
+          "field_pattern": "(?:aic|aiv|aicore|aivector)_.*_wait_ratio"
+        }
+      ],
+      "boundary": "非零等待仅提示依赖检查；必须定位生产者、消费者和同步机制。"
+    },
+    {
+      "id": "core-time-spread",
+      "symptom": "core-imbalance",
+      "mode": "spread",
+      "selectors": [
+        {
+          "role": "time",
+          "group": "PipeUtilization",
+          "field_pattern": "(?:aic|aicore|aiv|aivector)_time\\(us\\)"
+        }
+      ],
+      "boundary": "单 Task 核时间分布不是多次 launch 样本；尾波与依赖需要另证。"
+    },
+    {
+      "id": "resource-evidence-needed",
+      "symptom": "resource-limit",
+      "mode": "external",
+      "selectors": [],
+      "boundary": "需要编译分配、live buffers 与目标容量证据；summary 不证明 UB spill。"
+    },
+    {
+      "id": "host-evidence-needed",
+      "symptom": "launch-overhead",
+      "mode": "external",
+      "selectors": [],
+      "boundary": "需要 Host/API 时间线、编译次数和独立计时；设备 Task 时间不证明启动开销。"
+    }
+  ],
+  "knowledge": [
+    {
+      "wiki_id": "pattern-loop-invariant-scalar-hoisting",
+      "kind": "pattern",
+      "symptoms": [
+        "scalar-overhead"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/compiler/passes.py",
+          "qualified_symbol": "AnalyzeEffects",
+          "capability": "requires-new-analysis"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_emit_scf_for",
+          "capability": "existing-consumer"
+        }
+      ],
+      "guards": [
+        "支配、零迭代、异常、别名与副作用证明",
+        "区分每 program 不变量与 Host 不变量"
+      ],
+      "boundary": "尚无此 LICM pass；现有 AnalyzeEffects 不是完整 alias 分析。"
+    },
+    {
+      "wiki_id": "pattern-range-safe-index-predicates",
+      "kind": "pattern",
+      "symptoms": [
+        "scalar-overhead",
+        "resource-limit"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/ir/ssa.py",
+          "qualified_symbol": "Type",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_cast_value",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/triton.py",
+          "qualified_symbol": "TritonTarget.where",
+          "capability": "existing-consumer"
+        }
+      ],
+      "guards": [
+        "局部索引范围与 FP32 精确整数域分别证明",
+        "全局地址乘法前保持所需 i64，保留 memory mask"
+      ],
+      "boundary": "尚需完整范围分析，不缩窄用户数据。"
+    },
+    {
+      "wiki_id": "pattern-full-tile-tail-mask-splitting",
+      "kind": "pattern",
+      "symptoms": [
+        "scalar-overhead"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_combined_mask",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_source_bounds_mask",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_store_mask",
+          "capability": "existing-consumer"
+        }
+      ],
+      "guards": [
+        "证明完整 tile 所有地址合法",
+        "保留尾块、语义 mask、归约中性元"
+      ],
+      "boundary": "已有 mask consumer 不等于已有满块分离 pass。"
+    },
+    {
+      "wiki_id": "pattern-core-aware-bounded-tiling",
+      "kind": "pattern",
+      "symptoms": [
+        "scalar-overhead",
+        "core-imbalance",
+        "resource-limit"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/backends/triton_ascend.py",
+          "qualified_symbol": "TritonAscendOptimizeSchedule.schedule_candidates",
+          "capability": "extension-point"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/triton.py",
+          "qualified_symbol": "TritonTarget.render_module",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/compiler/driver.py",
+          "qualified_symbol": "_launch_plan",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/targets.py",
+          "qualified_symbol": "PlatformProfile",
+          "capability": "existing-consumer"
+        }
+      ],
+      "guards": [
+        "独立任务与唯一写入",
+        "cap grid 必须带完整 grid-stride 覆盖",
+        "真实核数、整数范围与全部 live buffers 资源预算"
+      ],
+      "boundary": "共享 grid-stride consumer 有条件生效；Ascend profile 不因此自动启用核数感知。"
+    },
+    {
+      "wiki_id": "pattern-streaming-reduction-state",
+      "kind": "pattern",
+      "symptoms": [
+        "resource-limit",
+        "memory-bound"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/compiler/reductions.py",
+          "qualified_symbol": "analyze_reductions",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_emit_reduce",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_emit_scf_for",
+          "capability": "existing-consumer"
+        }
+      ],
+      "guards": [
+        "可合并统计状态及全部消费者等价",
+        "冻结容差、特殊值、中性元和重读成本"
+      ],
+      "boundary": "现有归约分析不等于通用二遍归约实现。"
+    },
+    {
+      "wiki_id": "pattern-grouped-tile-order",
+      "kind": "pattern",
+      "symptoms": [
+        "memory-bound",
+        "scalar-overhead"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/backends/triton_ascend.py",
+          "qualified_symbol": "TritonAscendOptimizeSchedule.schedule_candidates",
+          "capability": "extension-point"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_emit_linalg_dot",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/triton.py",
+          "qualified_symbol": "TritonTarget.render_module",
+          "capability": "extension-point"
+        }
+      ],
+      "guards": [
+        "无跨 tile 顺序依赖，坐标统一消费",
+        "尾 group 全覆盖、唯一写入及整数范围"
+      ],
+      "boundary": "尚无 grouped 映射 consumer；不是 CATLASS off/dir 算法。"
+    },
+    {
+      "wiki_id": "pattern-layout-aware-input-preparation",
+      "kind": "pattern",
+      "symptoms": [
+        "memory-bound",
+        "scalar-overhead",
+        "launch-overhead"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/compiler/layout.py",
+          "qualified_symbol": "analyze_layout_transfer",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/triton.py",
+          "qualified_symbol": "TritonTarget.schedule_context",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/compiler/layout_runtime.py",
+          "qualified_symbol": "build_layout_transfer_validator",
+          "capability": "existing-consumer"
+        }
+      ],
+      "guards": [
+        "真实 stride、广播、别名、生命周期契约",
+        "计入物化与消费总成本"
+      ],
+      "boundary": "已有布局传输基础不等于自动 contiguous 决策。"
+    },
+    {
+      "wiki_id": "pattern-bounded-constexpr-specialization",
+      "kind": "pattern",
+      "symptoms": [
+        "launch-overhead"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/compiler/specialization.py",
+          "qualified_symbol": "specialize_schedule_tiles",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/compiler/driver.py",
+          "qualified_symbol": "_launch_abi",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/triton.py",
+          "qualified_symbol": "TritonTarget.render_module",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/materializers/triton_jit.py",
+          "qualified_symbol": "_triton_specialization_key",
+          "capability": "existing-consumer"
+        }
+      ],
+      "guards": [
+        "逐 uses 区分结构常量与运行时值",
+        "签名、ABI、缓存和动态参数同步变化"
+      ],
+      "boundary": "不能只从 key 删除影响生成代码的值；需要 Host/JIT 证据。"
+    },
+    {
+      "wiki_id": "pattern-dependency-aware-memory-interleaving",
+      "kind": "pattern",
+      "symptoms": [
+        "sync-stall",
+        "resource-limit"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/ir/ssa.py",
+          "qualified_symbol": "Operation",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/compiler/passes.py",
+          "qualified_symbol": "AnalyzeEffects",
+          "capability": "requires-new-analysis"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_emit_operation",
+          "capability": "existing-consumer"
+        }
+      ],
+      "guards": [
+        "读写别名、原子、同步和可观察顺序证明",
+        "实际下游流水与多缓冲分配"
+      ],
+      "boundary": "源码行序不保证 MTE/Vector 重叠；尚需依赖调度分析。"
+    },
+    {
+      "wiki_id": "technique-automatic-cube-vector-separation",
+      "kind": "technique",
+      "symptoms": [
+        "sync-stall",
+        "core-imbalance"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/backends/triton_ascend.py",
+          "qualified_symbol": "TritonAscendOptimizeSchedule.optimization_policy",
+          "capability": "downstream-only"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/triton.py",
+          "qualified_symbol": "TritonTarget.coerce_dot_args",
+          "capability": "downstream-only"
+        }
+      ],
+      "guards": [
+        "确认实际下游 C/V 分离、通信与同步",
+        "唯一副作用 owner 与切分后 liveness"
+      ],
+      "boundary": "Triton 没有 TileLang T.Scope 等价 consumer。"
+    },
+    {
+      "wiki_id": "technique-l2-tile-swizzle",
+      "kind": "technique",
+      "symptoms": [
+        "memory-bound",
+        "compute-bound"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/backends/triton_ascend.py",
+          "qualified_symbol": "TritonAscendOptimizeSchedule.schedule_candidates",
+          "capability": "extension-point"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/triton.py",
+          "qualified_symbol": "TritonTarget.render_module",
+          "capability": "extension-point"
+        }
+      ],
+      "guards": [
+        "独立 tile 排列及真实 L2/时间证据",
+        "下游自动 mapping、div/rem 与负载成本"
+      ],
+      "boundary": "CATLASS 内部算法未归档；不能声称 off/dir 与 GROUP_M 等价。"
+    },
+    {
+      "wiki_id": "technique-onchip-buffer-planning",
+      "kind": "technique",
+      "symptoms": [
+        "resource-limit",
+        "sync-stall"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/backends/triton_ascend.py",
+          "qualified_symbol": "TritonAscendOptimizeSchedule.schedule_candidates",
+          "capability": "extension-point"
+        },
+        {
+          "path": "src/ninetoothed/compiler/reductions.py",
+          "qualified_symbol": "analyze_reductions",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/targets.py",
+          "qualified_symbol": "PlatformProfile",
+          "capability": "downstream-only"
+        }
+      ],
+      "guards": [
+        "真实物理 padding、dtype、mask、多缓冲与 live 临时量",
+        "下游实际分配与目标容量"
+      ],
+      "boundary": "九齿当前不是显式 UB/L1 allocator；不复制 TileLang 容量常量。"
+    },
+    {
+      "wiki_id": "technique-triton-structured-memory-contract",
+      "kind": "technique",
+      "symptoms": [
+        "scalar-overhead",
+        "memory-bound"
+      ],
+      "targets": [
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_emit_pointer_load",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_load_source_tensor",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/ssa.py",
+          "qualified_symbol": "_source_bounds_mask",
+          "capability": "existing-consumer"
+        },
+        {
+          "path": "src/ninetoothed/backends/emitters/triton.py",
+          "qualified_symbol": "TritonTarget.load",
+          "capability": "existing-consumer"
+        }
+      ],
+      "guards": [
+        "分别核对 Structured 与 MemoryAccess 阶段",
+        "实际 TTIR、copy lowering、地址与 mask 契约"
+      ],
+      "boundary": "识别失败不直接证明标量化或 DMA 性能。"
+    }
+  ]
+}

@@ -31,3 +31,23 @@ Reviewer 只读生产源码与证据，只向独立结果目录输出报告；�
 协作锁只协调遵守协议的前台进程；主控保持候选、原始输入与适用环境从验证身份确认到审查及交付期间稳定。需要修复或补证据时先结束该轮，再写入、新冻结和复核。直接编辑器、未接入的旧执行器或绕锁进程不受脚本约束；两次检查不等于原子快照，不能宣称对任意并发写入都有保证。
 
 需要宿主 Stop hook 时，仅调用同一门禁并翻译退出结果；不要再维护一份完成逻辑。普通 hook 不能防止同权限进程绕过脚本；本地证据摘要提供一致性检查，不构成签名或权限隔离。
+
+## 外部职责与证据映射
+
+执行路径和设备协议以 KDA-Ninetoothed 的 skills/nt-perf-task/SKILL.md、docs/evidence.md
+和 docs/workspace.md 为准；profiling 的采集、summary v2 与比较以 msopprof-report-skill
+的 helpers/README.md 为准。本 Skill 不调用内部 device_probe.py 启动新的设备队列。
+读取本仓库 [职责与外部接口](../../references/职责与外部接口.md) 与
+[三路映射协议](../../references/三路映射协议.md)。
+
+NT_SKILL_ROOT 为解析安装链接后的本仓库根目录；路径由任务配置提供。
+
+```bash
+python "$NT_SKILL_ROOT/scripts/check_mapping.py" \
+  --wiki-root "$NT_WIKI_ROOT" --ninetoothed-root "$NT_NINETOOTHED_ROOT"
+python "$NT_SKILL_ROOT/scripts/map_profile.py" --summary "$SUMMARY_JSON"
+```
+
+先检查绑定，再读取 stdout JSON 的分 task/core 假设、原行证据、拒绝原因和候选修改入口。
+不得把自动 hypothesis 升级成 observed；映射不证明实现、因果或收益。
+资源分配与 Host 开销必须补独立证据；原始 summary 与映射/页/源码身份进入 KDA 冻结包。
