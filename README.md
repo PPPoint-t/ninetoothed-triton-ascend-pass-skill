@@ -24,7 +24,7 @@ skills/
   ninetoothed-ascend-performance-tuning/
   ninetoothed-compiler-review/
 tests/                     工具与跨仓契约测试
-docs/history/legacy-migration/  历史迁移资料与恢复说明
+docs/history/legacy-migration/  历史迁移规则与验收档案
 LICENSE
 README.md
 SKILL.md
@@ -79,9 +79,19 @@ ruff check .
 随后在 Wiki 检索机制，在 KDA 创建实验，并按性能 Skill 记录测量结果。
 定向测试的节点选择、观测产物及审查命令见下方协议。
 
-测试串行运行，真实 Git 门禁测试使用固定协作锁。GitHub CI 还需在仓库变量中设置
-`COMPILER_WIKI_REPOSITORY`（`owner/repo`）与 `COMPILER_WIKI_REVISION`（完整 commit SHA）；
-也可在手动触发时输入。profiler 和编译器版本固定在 workflow 中。
+测试串行运行，真实 Git 门禁测试使用固定协作锁。
+
+## GitHub Actions 配置
+
+在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中配置：
+
+- **Variables** 中设置 `COMPILER_WIKI_REPOSITORY`（例如 `zebra-uestc/CompilerWiki-Ascend`）和
+  `COMPILER_WIKI_REVISION`（该仓的完整 40 位 commit SHA）。手动运行可通过 `wiki_repository`
+  和 `wiki_revision` 输入覆盖。
+- **Secrets** 中设置 `ORG_READ_TOKEN`，用于读取 CI 所需的私有依赖仓库。未提供该 Secret 时
+  使用当前仓库的 `github.token`，其权限不足以读取其他私有仓库。
+
+profiler 和编译器版本固定在 workflow 中。
 
 ## 文档与规范导航
 
@@ -93,7 +103,7 @@ ruff check .
 | [独立审查](skills/ninetoothed-compiler-review/SKILL.md) | freeze、check、gate 与 guard |
 | [外部接口](references/interfaces.md) | 三仓及设备工具的职责与公开接口 |
 | [三路映射协议](references/mapping-protocol.md) | 指标有效性、症状与符号绑定 |
-| [历史恢复](docs/history/legacy-migration/recovery.md) | 固定 Git 版本的历史迁移资料 |
+| [历史迁移档案](docs/history/legacy-migration/recovery.md) | 退役流程的规则、回归清单与验收记录 |
 
 ## 许可证
 

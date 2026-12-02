@@ -25,34 +25,40 @@ jobs:
       NT_NINETOOTHED_ROOT: ${{ github.workspace }}/.references/compiler
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
+      - name: Check CompilerWiki configuration
+        run: |
+          if [[ ! "$WIKI_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::Set COMPILER_WIKI_REPOSITORY to owner/repo in Settings > Secrets and variables > Actions > Variables, or provide wiki_repository when running manually."
+            exit 1
+          fi
+          if [[ ! "$WIKI_REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Set COMPILER_WIKI_REVISION to the full 40-character CompilerWiki commit SHA, or provide wiki_revision when running manually."
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Require explicit Wiki repository and immutable revision
-        run: |
-          python - <<'PY'
-          import os, re
-          assert re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', os.environ['WIKI_REPOSITORY']), 'Set COMPILER_WIKI_REPOSITORY (local Wiki has no remote)'
-          assert re.fullmatch(r'[0-9a-f]{40}', os.environ['WIKI_REVISION']), 'Set COMPILER_WIKI_REVISION to the tested full commit'
-          PY
       - uses: actions/checkout@v4
         with:
           repository: ${{ env.WIKI_REPOSITORY }}
           ref: ${{ env.WIKI_REVISION }}
           path: .references/wiki
+          token: ${{ secrets.ORG_READ_TOKEN || github.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: zebra-uestc/msopprof-report-skill
           ref: f4af03cc1f4aa2d546fd9a08372c1dd8109bc214
           path: .references/profiler
+          token: ${{ secrets.ORG_READ_TOKEN || github.token }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: zebra-uestc/ninetoothed
           ref: 17cb653c14340a7f1875b65e666ae6aa6aef77a5
           path: .references/compiler
+          token: ${{ secrets.ORG_READ_TOKEN || github.token }}
           persist-credentials: false
       - name: Install pinned CPU dependencies
         run: python -m pip install -r requirements-dev.txt

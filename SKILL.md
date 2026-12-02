@@ -1,6 +1,6 @@
 ---
 name: ninetoothed-triton-ascend-pass-skill
-description: NineToothed Ascend Pass 与调优领域规范、定向测试观测、独立审查和版本化优化映射；包含历史迁移资料的固定版本恢复入口。
+description: NineToothed Ascend Pass 与调优领域规范、定向测试观测、独立审查和版本化优化映射；提供历史迁移档案入口。
 ---
 
 # NineToothed Ascend 领域工具
@@ -17,8 +17,8 @@ description: NineToothed Ascend Pass 与调优领域规范、定向测试观测�
   冻结输入、精度、ABI、计时与回退约束，保留全部失败和未测范围。
 - 使用 [独立审查](skills/ninetoothed-compiler-review/SKILL.md) 与现有 freeze/check/gate/guard，
   不另建审批逻辑。每轮 Reviewer 全新上下文，源码或证据变化后重新冻结。
-- 历史迁移只读 [归档恢复说明](docs/history/legacy-migration/recovery.md) 与固定版本资料。
-  旧 init/run/recover/finish 执行器已退役，不在当前活动目录恢复它们。
+- 历史迁移的规则与验收口径见[历史迁移档案](docs/history/legacy-migration/recovery.md)。
+  旧 init/run/recover/finish 执行器已在初始公开发布前退役。
 
 任务和实验交给 KDA-Ninetoothed，设备锁/健康/隔离与实际执行交给当前 ntops 执行器。
 msopprof-report-skill 负责 profile 采集、summary 与比较；没有同一物理设备协议的采集
